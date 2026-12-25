@@ -698,9 +698,26 @@ export default function App() {
         setAuthError('Email akun Google belum terverifikasi untuk sinkronisasi cloud.');
       }
     } catch (err) {
+      console.error('Google Sign-In error:', err);
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
       const msg = err instanceof Error ? err.message : String(err);
-      if (!msg.includes('popup-closed-by-user') && !msg.includes('cancelled-popup-request')) {
-        setAuthError('Login Google gagal atau diblokir browser. Izinkan pop-up lalu coba lagi.');
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request' || msg.includes('popup-closed-by-user') || msg.includes('cancelled-popup-request')) {
+        return;
+      }
+      if (code === 'auth/unauthorized-domain' || msg.includes('unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'domain ini';
+        setAuthError(
+          `Domain "${host}" belum didaftarkan di Firebase Console → Authentication → Settings → Authorized domains.`,
+        );
+      } else if (code === 'auth/popup-blocked' || msg.includes('popup-blocked')) {
+        setAuthError('Pop-up login diblokir oleh browser. Izinkan pop-up untuk situs ini lalu coba lagi.');
+      } else if (code === 'auth/operation-not-allowed' || msg.includes('operation-not-allowed')) {
+        setAuthError('Metode Google Sign-In belum aktif di Firebase Authentication.');
+      } else {
+        setAuthError(`Login Google gagal (${code || msg}).`);
       }
     } finally {
       setAuthBusy(false);
