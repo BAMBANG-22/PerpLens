@@ -1,0 +1,207 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private authenticated user profile, watchlist, and screener sync preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "watchlist": {
+          "type": "array",
+          "description": "Up to 100 pinned Binance USDT-M symbol names."
+        },
+        "autoLogEnabled": {
+          "type": "boolean"
+        },
+        "confirmedOnly": {
+          "type": "boolean"
+        },
+        "autoScanSec": {
+          "type": "number",
+          "enum": [0, 30, 60]
+        },
+        "soundAlertEnabled": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "watchlist",
+        "autoLogEnabled",
+        "confirmedOnly",
+        "autoScanSec",
+        "soundAlertEnabled",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "JournalEntry": {
+      "title": "JournalEntry",
+      "description": "Forward-logged scalping signal and evaluation outcome belonging to a single user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "symbol": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 24,
+          "pattern": "^[A-Z0-9]{2,20}USDT$"
+        },
+        "interval": {
+          "type": "string",
+          "enum": ["1m", "3m", "5m", "15m", "30m", "1h", "4h", "1d"]
+        },
+        "action": {
+          "type": "string",
+          "enum": ["LONG", "SHORT"]
+        },
+        "orderType": {
+          "type": "string",
+          "enum": ["MARKET", "LIMIT", "HOLD"]
+        },
+        "strategyMode": {
+          "type": "string",
+          "enum": ["TREND", "RANGE", "SQUEEZE_WAIT", "CROWDED", "AVOID"]
+        },
+        "regime": {
+          "type": "string",
+          "enum": [
+            "STRONG_TREND_UP",
+            "STRONG_TREND_DOWN",
+            "VOLATILITY_SQUEEZE",
+            "RANGING_CHOP",
+            "OVERCROWDED_LONG",
+            "OVERCROWDED_SHORT",
+            "AVOID_ILLIQUID"
+          ]
+        },
+        "regimeLabel": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "entryPrice": { "type": "number" },
+        "stopLoss": { "type": "number" },
+        "tp1": { "type": "number" },
+        "tp2": { "type": "number" },
+        "stopDistPct": { "type": "number" },
+        "rr1": { "type": "number" },
+        "rr2": { "type": "number" },
+        "feeMode": {
+          "type": "string",
+          "enum": ["taker", "maker"]
+        },
+        "confluenceCount": { "type": "number" },
+        "totalFactors": { "type": "number" },
+        "fundingRatePct": { "type": "number" },
+        "oiChangePct": { "type": "number" },
+        "imbalancePct": { "type": "number" },
+        "spreadPct": { "type": "number" },
+        "btcEnvironment": {
+          "type": "string",
+          "enum": ["CONDUSIVE", "CAUTION", "RISK_OFF"]
+        },
+        "recordedAt": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": ["OPEN", "TP2", "TP1_BE", "SL", "EXPIRED"]
+        },
+        "hitTp1": { "type": "boolean" },
+        "exitPrice": { "type": "number" },
+        "exitTime": { "type": "number" },
+        "netR": { "type": "number" },
+        "lastEvaluatedAt": { "type": "number" },
+        "note": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerUid",
+        "symbol",
+        "interval",
+        "action",
+        "orderType",
+        "strategyMode",
+        "regime",
+        "regimeLabel",
+        "entryPrice",
+        "stopLoss",
+        "tp1",
+        "tp2",
+        "stopDistPct",
+        "rr1",
+        "rr2",
+        "feeMode",
+        "confluenceCount",
+        "totalFactors",
+        "fundingRatePct",
+        "oiChangePct",
+        "imbalancePct",
+        "spreadPct",
+        "btcEnvironment",
+        "recordedAt",
+        "status",
+        "hitTp1",
+        "exitPrice",
+        "exitTime",
+        "netR",
+        "lastEvaluatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Owner-only document storing user PII (email, displayName), watchlist, and screener sync settings."
+    },
+    "/users/{userId}/journal/{entryId}": {
+      "schema": { "$ref": "#/entities/JournalEntry" },
+      "description": "Per-user subcollection of recorded scalping signals and Binance outcome evaluations."
+    }
+  }
+}

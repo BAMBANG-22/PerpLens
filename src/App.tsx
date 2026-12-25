@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { User } from 'firebase/auth';
 import { Header, type AppView } from './components/Header.tsx';
 import { BtcCompassBar } from './components/BtcCompassBar.tsx';
 import { ScreenerView, type SignalAlertItem } from './components/ScreenerView.tsx';
@@ -20,6 +21,22 @@ import {
   saveConfirmedOnly,
   saveSoundAlertEnabled,
 } from './lib/alerts.ts';
+import {
+  signInWithGoogleAccount,
+  signOutAccount,
+  subscribeAuthState,
+} from './lib/firebase.ts';
+import {
+  addJournalEntriesToCloud,
+  clearJournalInCloud,
+  deleteJournalEntryFromCloud,
+  ensureUserAccountAndMigrateLocal,
+  evaluateJournalResultsInCloud,
+  subscribeUserJournal,
+  subscribeUserPreferences,
+  syncPrefsToCloud,
+  syncWatchlistToCloud,
+} from './lib/firebaseSync.ts';
 import { formatFunding, formatPct, formatPrice, formatUsdCompact } from './lib/format.ts';
 import {
   collectAutoLogEntries,
@@ -92,6 +109,114 @@ export default function App() {
   const [newAlerts, setNewAlerts] = useState<SignalAlertItem[]>([]);
   const prevActionsRef = useRef<Map<string, 'LONG' | 'SHORT' | 'WAIT'>>(new Map());
   const scanScopeKeyRef = useRef<string>('');
+
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState<boolean>(false);
+  const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [cloudSyncedReady, setCloudSyncedReady] = useState<boolean>(false);
+
+  const authUserRef = useRef<User | null>(null);
+  const journalEntriesRef = useRef<SignalJournalEntry[]>(journalEntries);
+  const watchlistRef = useRef<string[]>(watchlist);
+  const autoLogRef = useRef<boolean>(autoLogEnabled);
+  const confirmedOnlyRef = useRef<boolean>(confirmedOnly);
+  const soundAlertRef = useRef<boolean>(soundAlertEnabled);
+
+  useEffect(() => {
+    journalEntriesRef.current = journalEntries;
+  }, [journalEntries]);
+  useEffect(() => {
+    watchlistRef.current = watchlist;
+  }, [watchlist]);
+  useEffect(() => {
+    autoLogRef.current = autoLogEnabled;
+  }, [autoLogEnabled]);
+  useEffect(() => {
+    confirmedOnlyRef.current = confirmedOnly;
+  }, [confirmedOnly]);
+  useEffect(() => {
+    soundAlertRef.current = soundAlertEnabled;
+  }, [soundAlertEnabled]);
+
+  const activeUid = authUser && authUser.emailVerified ? authUser.uid : null;
+
+  useEffect(() => {
+    return subscribeAuthState((user) => {
+      authUserRef.current = user;
+      setAuthUser(user);
+      setAuthReady(true);
+      if (!user) {
+        setCloudSyncedReady(false);
+        setJournalEntries(loadJournal());
+        setWatchlist(loadWatchlist());
+        setAutoLogEnabled(loadAutoLogEnabled());
+        setConfirmedOnly(loadConfirmedOnly());
+        setAutoScanSec(loadAutoScanSec());
+        setSoundAlertEnabled(loadSoundAlertEnabled());
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !activeUid) return;
+    const currentUser = authUserRef.current;
+    if (!currentUser) return;
+
+    let cancelled = false;
+    let unsubPrefs: (() => void) | null = null;
+    let unsubJournal: (() => void) | null = null;
+
+    const bootCloudSync = async () => {
+      try {
+        const initialPrefs = await ensureUserAccountAndMigrateLocal({
+          user: currentUser,
+          localPrefs: {
+            watchlist: loadWatchlist(),
+            autoLogEnabled: loadAutoLogEnabled(),
+            confirmedOnly: loadConfirmedOnly(),
+            autoScanSec: loadAutoScanSec(),
+            soundAlertEnabled: loadSoundAlertEnabled(),
+          },
+          localJournal: loadJournal(),
+        });
+        if (cancelled) return;
+
+        setWatchlist(initialPrefs.watchlist);
+        setAutoLogEnabled(initialPrefs.autoLogEnabled);
+        setConfirmedOnly(initialPrefs.confirmedOnly);
+        setAutoScanSec(initialPrefs.autoScanSec);
+        setSoundAlertEnabled(initialPrefs.soundAlertEnabled);
+
+        unsubPrefs = subscribeUserPreferences(activeUid, (prefs) => {
+          setWatchlist(prefs.watchlist);
+          setAutoLogEnabled(prefs.autoLogEnabled);
+          setConfirmedOnly(prefs.confirmedOnly);
+          setAutoScanSec(prefs.autoScanSec);
+          setSoundAlertEnabled(prefs.soundAlertEnabled);
+        });
+
+        unsubJournal = subscribeUserJournal(activeUid, (entries) => {
+          setJournalEntries(entries);
+          setCloudSyncedReady(true);
+        });
+      } catch (err) {
+        if (!cancelled) {
+          setAuthError(
+            err instanceof Error ? err.message : 'Gagal menyinkronkan data akun ke cloud.',
+          );
+        }
+      }
+    };
+
+    void bootCloudSync();
+
+    return () => {
+      cancelled = true;
+      if (unsubPrefs) unsubPrefs();
+      if (unsubJournal) unsubJournal();
+    };
+  }, [authReady, activeUid]);
 
   const loadScanner = useCallback(
     async (force = false) => {
@@ -221,19 +346,24 @@ export default function App() {
 
   useEffect(() => {
     if (!autoLogEnabled || !scanner || scanner.pairs.length === 0) return;
-    setJournalEntries((prev) => {
-      const added = collectAutoLogEntries({
-        existing: prev,
-        pairs: scanner.pairs,
-        interval: scanner.timeframe,
-        btcEnvironment: scanner.btcCompass.altEnvironment,
-      });
-      if (added.length === 0) return prev;
-      const next = [...added, ...prev].slice(0, 500);
-      saveJournal(next);
-      return next;
+    if (activeUid && !cloudSyncedReady) return;
+
+    const added = collectAutoLogEntries({
+      existing: journalEntriesRef.current,
+      pairs: scanner.pairs,
+      interval: scanner.timeframe,
+      btcEnvironment: scanner.btcCompass.altEnvironment,
     });
-  }, [scanner, autoLogEnabled]);
+    if (added.length === 0) return;
+
+    const next = [...added, ...journalEntriesRef.current].slice(0, 500);
+    setJournalEntries(next);
+    if (activeUid) {
+      void addJournalEntriesToCloud(activeUid, added);
+    } else {
+      saveJournal(next);
+    }
+  }, [scanner, autoLogEnabled, activeUid, cloudSyncedReady]);
 
   useEffect(() => {
     if (activeView !== 'terminal') return;
@@ -404,41 +534,60 @@ export default function App() {
       netR: null,
       lastEvaluatedAt: null,
     };
-    setJournalEntries((prev) => {
-      const next = [entry, ...prev].slice(0, 500);
+    const next = [entry, ...journalEntriesRef.current].slice(0, 500);
+    setJournalEntries(next);
+    if (activeUid) {
+      void addJournalEntriesToCloud(activeUid, [entry]);
+    } else {
       saveJournal(next);
-      return next;
-    });
-  }, [klines, depth, scanner, selectedSymbol, chartInterval]);
+    }
+  }, [klines, depth, scanner, selectedSymbol, chartInterval, activeUid]);
 
-  const handleDeleteJournalEntry = useCallback((id: string) => {
-    setJournalEntries((prev) => {
-      const next = prev.filter((e) => e.id !== id);
-      saveJournal(next);
-      return next;
-    });
-  }, []);
+  const handleDeleteJournalEntry = useCallback(
+    (id: string) => {
+      const next = journalEntriesRef.current.filter((e) => e.id !== id);
+      setJournalEntries(next);
+      if (activeUid) {
+        void deleteJournalEntryFromCloud(activeUid, id);
+      } else {
+        saveJournal(next);
+      }
+    },
+    [activeUid],
+  );
 
   const handleClearJournal = useCallback(() => {
+    const ids = journalEntriesRef.current.map((e) => e.id);
     setJournalEntries([]);
-    saveJournal([]);
-  }, []);
+    if (activeUid) {
+      void clearJournalInCloud(activeUid, ids);
+    } else {
+      saveJournal([]);
+    }
+  }, [activeUid]);
 
   const handleToggleAutoLog = useCallback(() => {
-    setAutoLogEnabled((prev) => {
-      const next = !prev;
+    const next = !autoLogRef.current;
+    setAutoLogEnabled(next);
+    if (activeUid) {
+      void syncPrefsToCloud(activeUid, { autoLogEnabled: next });
+    } else {
       saveAutoLogEnabled(next);
-      return next;
-    });
-  }, []);
+    }
+  }, [activeUid]);
 
-  const handleToggleWatchlist = useCallback((symbol: string) => {
-    setWatchlist((prev) => {
-      const next = toggleWatchlistSymbol(prev, symbol);
-      saveWatchlist(next);
-      return next;
-    });
-  }, []);
+  const handleToggleWatchlist = useCallback(
+    (symbol: string) => {
+      const next = toggleWatchlistSymbol(watchlistRef.current, symbol);
+      setWatchlist(next);
+      if (activeUid) {
+        void syncWatchlistToCloud(activeUid, next);
+      } else {
+        saveWatchlist(next);
+      }
+    },
+    [activeUid],
+  );
 
   const handleEvaluateJournal = useCallback(async () => {
     const openItems = journalEntries.filter((e) => e.status === 'OPEN').slice(0, 25);
@@ -469,24 +618,35 @@ export default function App() {
       if (!res.ok) {
         throw new Error(json.error || 'Gagal mengevaluasi jurnal.');
       }
-      const resultMap = new Map((json.results ?? []).map((r) => [r.id, r]));
-      setJournalEntries((prev) => {
-        const next = prev.map((e) => {
-          const r = resultMap.get(e.id);
-          if (!r) return e;
-          return {
-            ...e,
-            status: r.status,
-            hitTp1: r.hitTp1,
-            exitPrice: r.exitPrice,
-            exitTime: r.exitTime,
-            netR: r.netR,
-            lastEvaluatedAt: r.evaluatedAt,
-          };
-        });
-        saveJournal(next);
-        return next;
+      const results = json.results ?? [];
+      const resultMap = new Map(results.map((r) => [r.id, r]));
+      const next = journalEntriesRef.current.map((e) => {
+        const r = resultMap.get(e.id);
+        if (!r) return e;
+        return {
+          ...e,
+          status: r.status,
+          hitTp1: r.hitTp1,
+          exitPrice: r.exitPrice,
+          exitTime: r.exitTime,
+          netR: r.netR,
+          lastEvaluatedAt: r.evaluatedAt,
+        };
       });
+      setJournalEntries(next);
+
+      if (activeUid) {
+        const openById = new Map(openItems.map((item) => [item.id, item]));
+        const changedResults = results.filter((r) => {
+          const prev = openById.get(r.id);
+          return prev && (r.status !== 'OPEN' || r.hitTp1 !== prev.hitTp1);
+        });
+        if (changedResults.length > 0) {
+          await evaluateJournalResultsInCloud(activeUid, changedResults);
+        }
+      } else {
+        saveJournal(next);
+      }
     } catch (err) {
       setJournalEvalError(
         err instanceof Error ? err.message : 'Gagal menghubungi server evaluasi.',
@@ -494,28 +654,69 @@ export default function App() {
     } finally {
       setJournalEvaluating(false);
     }
-  }, [journalEntries]);
+  }, [journalEntries, activeUid]);
 
   const handleToggleConfirmedOnly = useCallback(() => {
-    setConfirmedOnly((prev) => {
-      const next = !prev;
+    const next = !confirmedOnlyRef.current;
+    setConfirmedOnly(next);
+    if (activeUid) {
+      void syncPrefsToCloud(activeUid, { confirmedOnly: next });
+    } else {
       saveConfirmedOnly(next);
-      return next;
-    });
-  }, []);
+    }
+  }, [activeUid]);
 
-  const handleChangeAutoScanSec = useCallback((sec: AutoScanIntervalSec) => {
-    setAutoScanSec(sec);
-    saveAutoScanSec(sec);
-  }, []);
+  const handleChangeAutoScanSec = useCallback(
+    (sec: AutoScanIntervalSec) => {
+      setAutoScanSec(sec);
+      if (activeUid) {
+        void syncPrefsToCloud(activeUid, { autoScanSec: sec });
+      } else {
+        saveAutoScanSec(sec);
+      }
+    },
+    [activeUid],
+  );
 
   const handleToggleSoundAlert = useCallback(() => {
-    setSoundAlertEnabled((prev) => {
-      const next = !prev;
+    const next = !soundAlertRef.current;
+    setSoundAlertEnabled(next);
+    if (next) playSignalChime(true, false);
+    if (activeUid) {
+      void syncPrefsToCloud(activeUid, { soundAlertEnabled: next });
+    } else {
       saveSoundAlertEnabled(next);
-      if (next) playSignalChime(true, false);
-      return next;
-    });
+    }
+  }, [activeUid]);
+
+  const handleSignIn = useCallback(async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const user = await signInWithGoogleAccount();
+      if (!user.emailVerified) {
+        setAuthError('Email akun Google belum terverifikasi untuk sinkronisasi cloud.');
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('popup-closed-by-user') && !msg.includes('cancelled-popup-request')) {
+        setAuthError('Login Google gagal atau diblokir browser. Izinkan pop-up lalu coba lagi.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  }, []);
+
+  const handleSignOut = useCallback(async () => {
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      await signOutAccount();
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Gagal keluar dari akun.');
+    } finally {
+      setAuthBusy(false);
+    }
   }, []);
 
   const currentNarrative = narrativesBySymbol[selectedSymbol] ?? null;
@@ -535,7 +736,29 @@ export default function App() {
         onChangeView={setActiveView}
         onRefresh={handleGlobalRefresh}
         isRefreshing={scannerLoading || klinesLoading}
+        authReady={authReady}
+        authUser={
+          authUser
+            ? { email: authUser.email, displayName: authUser.displayName }
+            : null
+        }
+        authBusy={authBusy}
+        onSignIn={() => void handleSignIn()}
+        onSignOut={() => void handleSignOut()}
       />
+
+      {authError && (
+        <div className="flex items-center justify-between gap-3 border-b border-[#D16266]/40 bg-[#D16266]/10 px-5 py-2 text-xs text-[#D16266]">
+          <span>{authError}</span>
+          <button
+            type="button"
+            onClick={() => setAuthError(null)}
+            className="text-[11px] font-medium underline hover:text-[#ECE7E1]"
+          >
+            Tutup
+          </button>
+        </div>
+      )}
 
       {activeView !== 'terminal' && (
         <BtcCompassBar
@@ -820,6 +1043,7 @@ export default function App() {
             evaluating={journalEvaluating}
             evalError={journalEvalError}
             autoLogEnabled={autoLogEnabled}
+            syncedEmail={activeUid ? (authUser?.email ?? 'Google') : null}
             onToggleAutoLog={handleToggleAutoLog}
             onEvaluateOpen={() => void handleEvaluateJournal()}
             onDeleteEntry={handleDeleteJournalEntry}

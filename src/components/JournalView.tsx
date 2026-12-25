@@ -9,6 +9,7 @@ interface JournalViewProps {
   evaluating: boolean;
   evalError: string | null;
   autoLogEnabled: boolean;
+  syncedEmail?: string | null;
   onToggleAutoLog: () => void;
   onEvaluateOpen: () => void;
   onDeleteEntry: (id: string) => void;
@@ -23,6 +24,7 @@ export function JournalView({
   evaluating,
   evalError,
   autoLogEnabled,
+  syncedEmail,
   onToggleAutoLog,
   onEvaluateOpen,
   onDeleteEntry,
@@ -346,7 +348,24 @@ export function JournalView({
         </div>
 
         <p className="text-[11px] leading-relaxed text-[#6E675F]">
-          Jurnal tersimpan lokal di browser ini (localStorage). Saat <span className="text-[#ECE7E1]">Auto-Log: ON</span>, sinyal <span className="text-[#47A87B]">LONG</span>/<span className="text-[#D16266]">SHORT</span> baru dari hasil scan <span className="text-[#ECE7E1]">Markets</span> otomatis dicatat tanpa duplikat (lewati jika masih ada sinyal OPEN pada pair+TF yang sama atau belum lewat cooldown: 30m untuk 5m, 1j untuk 15m, 3j untuk 1h). Gunakan <span className="text-[#ECE7E1]">CSV</span> untuk cadangan.
+          {syncedEmail ? (
+            <>
+              Jurnal, watchlist, dan preferensi tersinkron real-time ke cloud untuk akun{' '}
+              <span className="text-[#ECE7E1]">{syncedEmail}</span> antar laptop dan HP.{' '}
+            </>
+          ) : (
+            <>
+              Jurnal tersimpan lokal di browser ini. Klik{' '}
+              <span className="text-[#D9A85B]">Masuk Google</span> di kanan atas untuk sinkronisasi
+              otomatis antar laptop dan HP.{' '}
+            </>
+          )}
+          Saat <span className="text-[#ECE7E1]">Auto-Log: ON</span>, sinyal{' '}
+          <span className="text-[#47A87B]">LONG</span>/<span className="text-[#D16266]">SHORT</span>{' '}
+          baru dari hasil scan <span className="text-[#ECE7E1]">Markets</span> otomatis dicatat tanpa
+          duplikat (lewati jika masih ada sinyal OPEN pada pair+TF yang sama atau belum lewat
+          cooldown: 30m untuk 5m, 1j untuk 15m, 3j untuk 1h). Gunakan{' '}
+          <span className="text-[#ECE7E1]">CSV</span> untuk cadangan.
         </p>
       </div>
     </div>
