@@ -1,0 +1,83 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: "Manrope", "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "DM Sans", "Manrope", system-ui, -apple-system, sans-serif;
+
+  /* Warm Obsidian & Muted Amber/Sage/Rose palette */
+  --color-canvas: #11100f;
+  --color-panel: #181614;
+  --color-panel-alt: #1f1c19;
+  --color-hover: #26231f;
+  --color-line: #2a2622;
+  --color-ink: #ece7e1;
+  --color-ink-muted: #a19990;
+  --color-ink-dim: #6e675f;
+  --color-gold: #d9a85b;
+  --color-gold-hover: #e4b76e;
+  --color-buy: #47a87b;
+  --color-sell: #d16266;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  background-color: #11100f;
+  color: #ece7e1;
+  font-family: var(--font-sans);
+  letter-spacing: 0.005em;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.tabular-nums,
+.font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1, "zero" 0;
+}
+
+/* Remove number input spinners for clean inputs */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+/* Subtle warm scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: #141210;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2f2b26;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #464039;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

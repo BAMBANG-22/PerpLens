@@ -1,0 +1,6 @@
+{
+  "name": "PerpLens",
+  "description": "Screener dan terminal analisis Binance USDT-M Futures scalping dengan deteksi market regime, orderbook bid/ask, chart Vela, dan analisis narasi berbasis riset web.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
